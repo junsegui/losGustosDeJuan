@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import styled from "styled-components";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../components/Toast";
-import { formatPrecio } from "../lib/calculos";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
+import { formatPrecio, costoIngrediente } from "../lib/calculos";
 
 // ── shared primitives ─────────────────────────────────────────────────────────
 
@@ -175,67 +178,119 @@ const Counter = styled.div`
   color: ${(p) => p.theme.colors.textMuted};
 `;
 
-const RecetaGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
-`;
-
-// ── receta card ───────────────────────────────────────────────────────────────
-
-const Card = styled.div`
+const TableWrap = styled.div`
   background: ${(p) => p.theme.colors.surface};
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.md};
-  box-shadow: ${(p) => p.theme.shadows.sm};
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 `;
 
-const CardHead = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 16px 18px 12px;
+const COLS = "2fr 1fr 120px 120px 130px 76px";
+
+const THead = styled.div`
+  display: grid;
+  grid-template-columns: ${COLS};
+  gap: 12px;
+  min-width: 720px;
+  padding: 10px 18px;
+  background: ${(p) => p.theme.colors.surfaceAlt};
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: ${(p) => p.theme.colors.textMuted};
+`;
+
+const RecetaItemWrap = styled.div`
+  min-width: 720px;
+  border-bottom: 1px solid ${(p) => p.theme.colors.border};
+
+  &:last-child {
+    border-bottom: none;
+  }
+`;
+
+const TRow = styled.div`
+  display: grid;
+  grid-template-columns: ${COLS};
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px;
+  transition: background 0.12s;
+
+  &:hover {
+    background: ${(p) => p.theme.colors.surfaceHover};
+  }
 `;
 
 const RecetaNombre = styled.div`
   font-family: ${(p) => p.theme.fonts.serif};
-  font-size: 18px;
+  font-size: 16px;
+  font-weight: 600;
   color: ${(p) => p.theme.colors.text};
   line-height: 1.2;
 `;
 
 const RecetaSub = styled.div`
+  font-size: 12.5px;
+  color: ${(p) => p.theme.colors.textMuted};
+  margin-top: 2px;
+`;
+
+const ToggleIngBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid ${(p) => p.theme.colors.border};
+  background: ${(p) => (p.$open ? p.theme.colors.primaryLight : p.theme.colors.background)};
+  color: ${(p) => (p.$open ? p.theme.colors.primaryHover : p.theme.colors.textMuted)};
+  font-family: ${(p) => p.theme.fonts.sans};
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+
+  svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  &:hover {
+    border-color: ${(p) => p.theme.colors.borderStrong};
+    color: ${(p) => p.theme.colors.text};
+  }
+`;
+
+const IngPanel = styled.div`
+  background: ${(p) => p.theme.colors.background};
+  border-top: 1px solid ${(p) => p.theme.colors.border};
+  padding: 12px 18px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+`;
+
+const IngChip = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: ${(p) => p.theme.radii.sm};
+  background: ${(p) => p.theme.colors.surface};
+  border: 1px solid ${(p) => p.theme.colors.border};
+  font-size: 12.5px;
+  color: ${(p) => p.theme.colors.text};
+`;
+
+const IngCant = styled.span`
+  font-family: ${(p) => p.theme.fonts.mono};
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: ${(p) => p.theme.colors.textMuted};
-  margin-top: 3px;
-`;
-
-const IngList = styled.div`
-  padding: 12px 18px;
-  flex: 1;
-`;
-
-const IngLabel = styled.div`
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: ${(p) => p.theme.colors.textMuted};
-  margin-bottom: 8px;
-`;
-
-const IngRow = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 0;
-  font-size: 13px;
-  border-bottom: 1px solid ${(p) => p.theme.colors.border};
-  &:last-child { border-bottom: none; }
 `;
 
 const SubPill = styled.span`
@@ -247,38 +302,19 @@ const SubPill = styled.span`
   font-weight: 600;
   background: ${(p) => p.theme.colors.infoLight};
   color: ${(p) => p.theme.colors.info};
-  margin-right: 5px;
 `;
 
-const CardFoot = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  background: ${(p) => p.theme.colors.surfaceAlt};
-  border-top: 1px solid ${(p) => p.theme.colors.border};
-`;
-
-const FootCell = styled.div`
-  padding: 10px 16px;
-  border-right: 1px solid ${(p) => p.theme.colors.border};
-  &:last-child { border-right: none; }
-`;
-
-const FootLbl = styled.div`
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: ${(p) => p.theme.colors.textMuted};
-  margin-bottom: 2px;
-`;
-
-const FootVal = styled.div`
+const CellVal = styled.div`
   font-family: ${(p) => p.theme.fonts.mono};
   font-variant-numeric: tabular-nums;
   font-size: 13.5px;
-  font-weight: 600;
-  color: ${(p) => p.$accent ? p.theme.colors.primaryHover : p.theme.colors.text};
+  font-weight: ${(p) => (p.$bold ? "600" : "500")};
+  color: ${(p) => (p.$bold ? p.theme.colors.text : p.theme.colors.textMuted)};
+`;
+
+const CellText = styled.div`
+  font-size: 13.5px;
+  color: ${(p) => p.theme.colors.text};
 `;
 
 const EmptyWrap = styled.div`
@@ -295,7 +331,7 @@ const Backdrop = styled.div`
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
-  z-index: 300;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -486,11 +522,11 @@ function RecetaModal({ receta, insumos, subRecetas, onClose, onSaved }) {
   const costoTotal = ings.reduce((sum, ing) => {
     if (ing.tipo === "insumo" && ing.insumo_id && ing.cantidad) {
       const ins = insumos.find((x) => x.id === ing.insumo_id);
-      return sum + (ins?.costo_unitario ?? 0) * parseFloat(ing.cantidad);
+      return sum + costoIngrediente(ins?.costo_unitario, ins?.unidad_medida, ing.cantidad, ing.unidad);
     }
     if (ing.tipo === "sub-receta" && ing.sub_receta_id && ing.cantidad) {
       const sr = subRecetas.find((x) => x.id === ing.sub_receta_id);
-      return sum + (sr?.costo_unitario ?? 0) * parseFloat(ing.cantidad);
+      return sum + costoIngrediente(sr?.costo_unitario, sr?.unidad_rinde, ing.cantidad, ing.unidad);
     }
     return sum;
   }, 0);
@@ -542,13 +578,18 @@ function RecetaModal({ receta, insumos, subRecetas, onClose, onSaved }) {
 
   return (
     <Backdrop onClick={onClose}>
-      <ModalBox onClick={(e) => e.stopPropagation()}>
+      <ModalBox
+        role="dialog"
+        aria-modal="true"
+        aria-label={receta ? "Editar receta" : "Nueva receta"}
+        onClick={(e) => e.stopPropagation()}
+      >
         <ModalHead>
           <div>
             <ModalTitle>{receta ? "Editar receta" : "Nueva receta"}</ModalTitle>
             <ModalSub>Combiná insumos y sub-recetas para calcular el costo por porción</ModalSub>
           </div>
-          <IconBtn onClick={onClose} style={{ border: "none", background: "none" }}><X /></IconBtn>
+          <IconBtn onClick={onClose} aria-label="Cerrar" style={{ border: "none", background: "none" }}><X aria-hidden="true" /></IconBtn>
         </ModalHead>
 
         <ModalBody>
@@ -610,7 +651,7 @@ function RecetaModal({ receta, insumos, subRecetas, onClose, onSaved }) {
                   <SelectEl value={ing.unidad} onChange={(e) => updateIng(i, "unidad", e.target.value)}>
                     {UNIDADES.map((u) => <option key={u}>{u}</option>)}
                   </SelectEl>
-                  <RemoveBtn onClick={() => removeIng(i)}><X /></RemoveBtn>
+                  <RemoveBtn onClick={() => removeIng(i)} aria-label="Quitar ingrediente" title="Quitar ingrediente"><X aria-hidden="true" /></RemoveBtn>
                 </IngFormRow>
               );
             })}
@@ -654,16 +695,24 @@ function RecetaModal({ receta, insumos, subRecetas, onClose, onSaved }) {
 
 function Recetas() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [recetas, setRecetas] = useState([]);
   const [insumos, setInsumos] = useState([]);
   const [subRecetas, setSubRecetas] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(null); // null | "new" | receta object
+  const [expanded, setExpanded] = useState({});
+
+  function toggleExpand(id) {
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
 
   const fetchTodo = useCallback(async () => {
     setLoading(true);
-    const [{ data: recs }, { data: ins }, { data: subs }] = await Promise.all([
+    setError(null);
+    const [{ data: recs, error: e1 }, { data: ins, error: e2 }, { data: subs, error: e3 }] = await Promise.all([
       supabase
         .from("recetas")
         .select("*, ingredientes_receta(*, insumos(*), sub_recetas(*))")
@@ -671,6 +720,9 @@ function Recetas() {
       supabase.from("insumos").select("*").order("nombre"),
       supabase.from("sub_recetas").select("*").order("nombre"),
     ]);
+    if (e1 || e2 || e3) {
+      setError("No se pudieron cargar las recetas. Revisá tu conexión o intentá de nuevo.");
+    }
     setRecetas(recs || []);
     setInsumos(ins || []);
     setSubRecetas(subs || []);
@@ -679,9 +731,18 @@ function Recetas() {
 
   useEffect(() => { fetchTodo(); }, [fetchTodo]);
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar esta receta?")) return;
-    await supabase.from("recetas").delete().eq("id", id);
+  async function eliminar(receta) {
+    const ok = await confirm({
+      title: "Eliminar receta",
+      message: `¿Seguro que querés eliminar "${receta.nombre}"?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("recetas").delete().eq("id", receta.id);
+    if (delError) {
+      toast("No se pudo eliminar la receta", "error");
+      return;
+    }
     toast("Receta eliminada");
     fetchTodo();
   }
@@ -712,67 +773,88 @@ function Recetas() {
         <Counter>{filtered.length} de {recetas.length}</Counter>
       </Toolbar>
 
-      {loading && <EmptyWrap>Cargando…</EmptyWrap>}
+      {error && <ErrorBanner message={error} onRetry={fetchTodo} />}
 
-      <RecetaGrid>
-        {!loading && filtered.length === 0 && (
-          <EmptyWrap>
-            {search ? `Sin resultados para "${search}"` : "Todavía no hay recetas cargadas."}
-          </EmptyWrap>
-        )}
+      {loading && <SkeletonCards count={4} />}
 
-        {filtered.map((r) => {
-          const ings = r.ingredientes_receta || [];
-          return (
-            <Card key={r.id}>
-              <CardHead>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <RecetaNombre>{r.nombre}</RecetaNombre>
-                  <RecetaSub>
-                    {r.categoria || "Sin categoría"} · Rinde {r.rinde} {r.unidad_rinde}
-                  </RecetaSub>
-                </div>
-                <div style={{ display: "flex", gap: 4 }}>
-                  <IconBtn onClick={() => setModal(r)}><Pencil /></IconBtn>
-                  <IconBtn $danger onClick={() => eliminar(r.id)}><Trash2 /></IconBtn>
-                </div>
-              </CardHead>
+      {!loading && !error && filtered.length === 0 && (
+        <EmptyWrap>
+          {search ? `Sin resultados para "${search}"` : "Todavía no hay recetas cargadas."}
+        </EmptyWrap>
+      )}
 
-              {ings.length > 0 && (
-                <IngList>
-                  <IngLabel>Ingredientes</IngLabel>
-                  {ings.map((ing, i) => {
-                    const nombre = ing.insumos?.nombre || ing.sub_recetas?.nombre || "—";
-                    const esSub = !!ing.sub_receta_id;
-                    return (
-                      <IngRow key={i}>
-                        <span>
+      {!loading && !error && filtered.length > 0 && (
+        <TableWrap>
+          <THead>
+            <span>Receta</span>
+            <span>Ingredientes</span>
+            <span>Rinde</span>
+            <span>Costo total</span>
+            <span>Costo / unidad</span>
+            <span />
+          </THead>
+
+          {filtered.map((r) => {
+            const ings = r.ingredientes_receta || [];
+            const isOpen = !!expanded[r.id];
+            return (
+              <RecetaItemWrap key={r.id}>
+                <TRow>
+                  <div style={{ minWidth: 0 }}>
+                    <RecetaNombre>{r.nombre}</RecetaNombre>
+                    <RecetaSub>{r.categoria || "Sin categoría"}</RecetaSub>
+                  </div>
+
+                  <div>
+                    {ings.length > 0 ? (
+                      <ToggleIngBtn
+                        type="button"
+                        $open={isOpen}
+                        onClick={() => toggleExpand(r.id)}
+                        aria-expanded={isOpen}
+                      >
+                        {ings.length} ingrediente{ings.length !== 1 ? "s" : ""}
+                        {isOpen ? (
+                          <ChevronUp aria-hidden="true" />
+                        ) : (
+                          <ChevronDown aria-hidden="true" />
+                        )}
+                      </ToggleIngBtn>
+                    ) : (
+                      <RecetaSub>Sin ingredientes</RecetaSub>
+                    )}
+                  </div>
+
+                  <CellText>{r.rinde} {r.unidad_rinde}</CellText>
+                  <CellVal>{formatPrecio(r.costo_total)}</CellVal>
+                  <CellVal $bold>{formatPrecio(r.costo_por_porcion)}</CellVal>
+
+                  <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
+                    <IconBtn onClick={() => setModal(r)} aria-label={`Editar ${r.nombre}`} title="Editar"><Pencil aria-hidden="true" /></IconBtn>
+                    <IconBtn $danger onClick={() => eliminar(r)} aria-label={`Eliminar ${r.nombre}`} title="Eliminar"><Trash2 aria-hidden="true" /></IconBtn>
+                  </div>
+                </TRow>
+
+                {isOpen && ings.length > 0 && (
+                  <IngPanel>
+                    {ings.map((ing, i) => {
+                      const nombre = ing.insumos?.nombre || ing.sub_recetas?.nombre || "—";
+                      const esSub = !!ing.sub_receta_id;
+                      return (
+                        <IngChip key={i}>
                           {esSub && <SubPill>sub</SubPill>}
-                          {nombre}
-                        </span>
-                        <span style={{ fontSize: 12, color: "#8C7B6B", fontFamily: "DM Mono, monospace" }}>
-                          {ing.cantidad} {ing.unidad}
-                        </span>
-                      </IngRow>
-                    );
-                  })}
-                </IngList>
-              )}
-
-              <CardFoot>
-                <FootCell>
-                  <FootLbl>Costo total</FootLbl>
-                  <FootVal>{formatPrecio(r.costo_total)}</FootVal>
-                </FootCell>
-                <FootCell>
-                  <FootLbl>Costo / {r.unidad_rinde}</FootLbl>
-                  <FootVal $accent>{formatPrecio(r.costo_por_porcion)}</FootVal>
-                </FootCell>
-              </CardFoot>
-            </Card>
-          );
-        })}
-      </RecetaGrid>
+                          <span>{nombre}</span>
+                          <IngCant>{ing.cantidad} {ing.unidad}</IngCant>
+                        </IngChip>
+                      );
+                    })}
+                  </IngPanel>
+                )}
+              </RecetaItemWrap>
+            );
+          })}
+        </TableWrap>
+      )}
 
       {modal && (
         <RecetaModal
@@ -780,7 +862,7 @@ function Recetas() {
           insumos={insumos}
           subRecetas={subRecetas}
           onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); toast(modal === "add" ? "Receta creada" : "Receta actualizada"); fetchTodo(); }}
+          onSaved={() => { setModal(null); toast(modal === "new" ? "Receta creada" : "Receta actualizada"); fetchTodo(); }}
         />
       )}
     </div>

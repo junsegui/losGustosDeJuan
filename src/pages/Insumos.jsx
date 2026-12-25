@@ -4,8 +4,11 @@ import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
 import { recalcularTodo } from "../lib/recalcular";
 import ExportarExcel from "../components/ExportarExcel";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X, Package } from "lucide-react";
 import { useToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonTable } from "../components/Skeleton";
 
 // ─── Table ────────────────────────────────────────────────────────────────────
 
@@ -124,12 +127,14 @@ const Table = styled.div`
   background: ${(p) => p.theme.colors.surface};
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.md};
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 `;
 
 const THead = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 720px;
   padding: 10px 16px;
   background: ${(p) => p.theme.colors.surfaceAlt};
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -147,6 +152,7 @@ const TH = styled.div`
 const TRow = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 720px;
   padding: 12px 16px;
   align-items: center;
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -171,18 +177,20 @@ const CellSub = styled.div`
 
 const Pill = styled.span`
   display: inline-block;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  background: ${(p) => p.theme.colors.primaryLight};
-  color: ${(p) => p.theme.colors.primary};
+  font-size: 11.5px;
+  font-weight: 500;
+  background: ${(p) => p.theme.colors.surfaceAlt};
+  color: ${(p) => p.theme.colors.textMuted};
 `;
 
 const Accent = styled.span`
+  font-family: ${(p) => p.theme.fonts.mono};
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
-  font-weight: 700;
-  color: ${(p) => p.theme.colors.primary};
+  font-weight: 600;
+  color: ${(p) => p.theme.colors.text};
 `;
 
 const ActionsCell = styled.div`
@@ -385,15 +393,22 @@ function Insumos() {
   const [modal, setModal] = useState(null); // null | "add" | insumo-obj
   const [form, setForm] = useState(FORM_VACIO);
   const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState(null);
   const toast = useToast();
+  const confirm = useConfirm();
 
   const fetchInsumos = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    setError(null);
+    const { data, error: fetchError } = await supabase
       .from("insumos")
       .select("*")
       .order("nombre");
-    if (data) setInsumos(data);
+    if (fetchError) {
+      setError("No se pudieron cargar los insumos. Revisá tu conexión o intentá de nuevo.");
+    } else if (data) {
+      setInsumos(data);
+    }
     setLoading(false);
   }, []);
 
@@ -462,9 +477,18 @@ function Insumos() {
     fetchInsumos();
   }
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar este insumo?")) return;
-    await supabase.from("insumos").delete().eq("id", id);
+  async function eliminar(insumo) {
+    const ok = await confirm({
+      title: "Eliminar insumo",
+      message: `¿Seguro que querés eliminar "${insumo.nombre}"?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("insumos").delete().eq("id", insumo.id);
+    if (delError) {
+      toast("No se pudo eliminar el insumo", "error");
+      return;
+    }
     toast("Insumo eliminado");
     fetchInsumos();
   }
@@ -501,11 +525,13 @@ function Insumos() {
         <Counter>{filtrados.length} insumo{filtrados.length !== 1 ? "s" : ""}</Counter>
       </Toolbar>
 
-      {loading && <Empty>Cargando...</Empty>}
+      {error && <ErrorBanner message={error} onRetry={fetchInsumos} />}
 
-      {!loading && filtrados.length === 0 && (
+      {loading && <SkeletonTable rows={6} />}
+
+      {!loading && !error && filtrados.length === 0 && (
         <Empty>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>🛒</div>
+          <Package size={40} style={{ opacity: 0.45, marginBottom: 10 }} aria-hidden="true" />
           <p>{insumos.length === 0 ? "No hay insumos. ¡Agregá el primero!" : "No hay resultados para tu búsqueda."}</p>
         </Empty>
       )}
@@ -536,8 +562,8 @@ function Insumos() {
                 {i.costo_unitario ? `${formatPrecio(i.costo_unitario)}/${i.unidad_medida}` : "—"}
               </Accent>
               <ActionsCell>
-                <IconBtn onClick={() => abrirEdit(i)} title="Editar"><Pencil size={14} /></IconBtn>
-                <IconBtn $danger onClick={() => eliminar(i.id)} title="Eliminar"><Trash2 size={14} /></IconBtn>
+                <IconBtn onClick={() => abrirEdit(i)} aria-label={`Editar ${i.nombre}`} title="Editar"><Pencil size={14} aria-hidden="true" /></IconBtn>
+                <IconBtn $danger onClick={() => eliminar(i)} aria-label={`Eliminar ${i.nombre}`} title="Eliminar"><Trash2 size={14} aria-hidden="true" /></IconBtn>
               </ActionsCell>
             </TRow>
           ))}
@@ -546,10 +572,15 @@ function Insumos() {
 
       {modal && (
         <Overlay onClick={() => setModal(null)}>
-          <Modal onClick={(e) => e.stopPropagation()}>
+          <Modal
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal === "add" ? "Nuevo insumo" : "Editar insumo"}
+            onClick={(e) => e.stopPropagation()}
+          >
             <ModalHead>
               <ModalTitle>{modal === "add" ? "Nuevo insumo" : "Editar insumo"}</ModalTitle>
-              <IconBtn onClick={() => setModal(null)}><X size={18} /></IconBtn>
+              <IconBtn onClick={() => setModal(null)} aria-label="Cerrar"><X size={18} aria-hidden="true" /></IconBtn>
             </ModalHead>
 
             <FormGrid>

@@ -1,11 +1,12 @@
 import styled from "styled-components";
 import * as XLSX from "xlsx";
+import { Download } from "lucide-react";
 import { formatPrecio } from "../lib/calculos";
 
 const Button = styled.button`
   padding: 10px 20px;
   border-radius: ${(p) => p.theme.radii.sm};
-  font-family: "DM Sans", sans-serif;
+  font-family: ${(p) => p.theme.fonts.sans};
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -41,22 +42,25 @@ function ExportarExcel({ datos, nombreArchivo, tipo }) {
       }));
     } else if (tipo === "ferias") {
       datosExcel = datos.map((feria) => {
-        const ingresos = (feria.ventas_feria || []).reduce(
+        const ingresosLegacy = (feria.ventas_feria || []).reduce(
           (s, v) => s + v.cantidad * v.precio_venta_real,
           0,
         );
-        const costos = (feria.costos_feria || []).reduce(
+        const costosLegacy = (feria.costos_feria || []).reduce(
           (s, c) => s + c.monto,
           0,
         );
+        const ingresos = feria.ingresos_dia ?? ingresosLegacy;
+        const costos = feria.gastos_dia ?? costosLegacy;
         const ganancia = ingresos - costos;
 
         return {
-          Feria: feria.nombre,
+          Evento: feria.nombre,
+          Tipo: feria.tipo === "puesto_ruta" ? "Puesto en ruta" : "Feria",
           Fecha: feria.fecha,
           Lugar: feria.lugar || "",
           Ingresos: ingresos,
-          Costos: costos,
+          Gastos: costos,
           Ganancia: ganancia,
           Notas: feria.notas || "",
         };
@@ -114,7 +118,12 @@ function ExportarExcel({ datos, nombreArchivo, tipo }) {
 
   if (!datos || datos.length === 0) return null;
 
-  return <Button onClick={exportar}>📊 Exportar a Excel</Button>;
+  return (
+    <Button type="button" onClick={exportar}>
+      <Download size={15} aria-hidden="true" />
+      Exportar a Excel
+    </Button>
+  );
 }
 
 export default ExportarExcel;

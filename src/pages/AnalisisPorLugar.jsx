@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import styled from "styled-components";
 import { supabase } from "../lib/supabase";
+import { formatPrecio } from "../lib/calculos";
 import { MapPin, Calendar } from "lucide-react";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -168,14 +171,20 @@ function formatFecha(str) {
 function AnalisisPorLugar() {
   const [ferias, setFerias] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const fetchDatos = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    setError(null);
+    const { data, error: fetchError } = await supabase
       .from("ferias")
-      .select("id, nombre, tipo, fecha, lugar")
+      .select("id, nombre, tipo, fecha, lugar, ingresos_dia, gastos_dia")
       .order("fecha", { ascending: true });
-    if (data) setFerias(data);
+    if (fetchError) {
+      setError("No se pudieron cargar las ubicaciones. Revisá tu conexión o intentá de nuevo.");
+    } else if (data) {
+      setFerias(data);
+    }
     setLoading(false);
   }, []);
 
@@ -190,16 +199,40 @@ function AnalisisPorLugar() {
     if (!lugar) return;
 
     if (!lugarMap[lugar]) {
-      lugarMap[lugar] = { nombre: lugar, total: 0, ferias: 0, puestos: 0, fechas: [] };
+      lugarMap[lugar] = {
+        nombre: lugar,
+        total: 0,
+        ferias: 0,
+        puestos: 0,
+        fechas: [],
+        conFinanzas: 0,
+        ingresos: 0,
+        gastos: 0,
+      };
     }
     lugarMap[lugar].total++;
     if (f.tipo === "puesto_ruta") lugarMap[lugar].puestos++;
     else lugarMap[lugar].ferias++;
     lugarMap[lugar].fechas.push(f.fecha);
+    const ing = f.ingresos_dia || 0;
+    const gas = f.gastos_dia || 0;
+    if (ing > 0 || gas > 0) {
+      lugarMap[lugar].conFinanzas++;
+      lugarMap[lugar].ingresos += ing;
+      lugarMap[lugar].gastos += gas;
+    }
   });
 
   const lugares = Object.values(lugarMap)
-    .sort((a, b) => b.total - a.total)
+    .map((l) => ({
+      ...l,
+      ganancia: l.ingresos - l.gastos,
+      promedio: l.conFinanzas > 0 ? (l.ingresos - l.gastos) / l.conFinanzas : null,
+    }))
+    .sort((a, b) => {
+      if (a.conFinanzas > 0 || b.conFinanzas > 0) return b.ganancia - a.ganancia;
+      return b.total - a.total;
+    })
     .map((l, i) => {
       const pasadas = [...l.fechas].filter((f) => f < hoy).sort().reverse();
       const futuras = [...l.fechas].filter((f) => f >= hoy).sort();
@@ -215,7 +248,23 @@ function AnalisisPorLugar() {
   const sinLugar = ferias.filter((f) => !f.lugar?.trim()).length;
 
   if (loading) {
-    return <Empty>Cargando...</Empty>;
+    return (
+      <div>
+        <PageTitle>Análisis por lugar</PageTitle>
+        <PageSub>Cargando ubicaciones…</PageSub>
+        <SkeletonCards count={3} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div>
+        <PageTitle>Análisis por lugar</PageTitle>
+        <PageSub>Frecuencia de visitas y agenda por ubicación.</PageSub>
+        <ErrorBanner message={error} onRetry={fetchDatos} />
+      </div>
+    );
   }
 
   if (lugares.length === 0) {
@@ -224,7 +273,7 @@ function AnalisisPorLugar() {
         <PageTitle>Análisis por lugar</PageTitle>
         <PageSub>Frecuencia de visitas y agenda por ubicación.</PageSub>
         <Empty>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>📍</div>
+          <MapPin size={40} style={{ opacity: 0.45, marginBottom: 10 }} aria-hidden="true" />
           <p>No hay eventos con lugar especificado todavía.</p>
           <p style={{ marginTop: 6, fontSize: 13 }}>
             Agregá el campo "Lugar" en tus eventos para ver este análisis.
@@ -287,8 +336,26 @@ function AnalisisPorLugar() {
             </CardBody>
 
             <CountBlock>
-              <CountNum>{l.total}</CountNum>
-              <CountLabel>visita{l.total !== 1 ? "s" : ""}</CountLabel>
+              {l.conFinanzas > 0 ? (
+                <>
+                  <CountNum
+                    style={{
+                      fontSize: 22,
+                      color: l.ganancia < 0 ? "#C62828" : "#2E7D32",
+                    }}
+                  >
+                    {formatPrecio(l.ganancia)}
+                  </CountNum>
+                  <CountLabel>
+                    prom. {formatPrecio(l.promedio)} · {l.total} visita{l.total !== 1 ? "s" : ""}
+                  </CountLabel>
+                </>
+              ) : (
+                <>
+                  <CountNum>{l.total}</CountNum>
+                  <CountLabel>visita{l.total !== 1 ? "s" : ""}</CountLabel>
+                </>
+              )}
             </CountBlock>
           </LugarCard>
         ))}

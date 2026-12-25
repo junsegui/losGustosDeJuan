@@ -28,12 +28,27 @@ const ToastItem = styled.div`
   font-weight: 500;
   box-shadow: ${(p) => p.theme.shadows.lg};
   animation: ${slideIn} 0.2s ease;
+  pointer-events: auto;
   background: ${(p) => p.$type === "error"
     ? p.theme.colors.danger
     : p.$type === "warn"
     ? p.theme.colors.warning
     : "#1A1208"};
   color: white;
+`;
+
+const CloseBtn = styled.button`
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  margin-left: 6px;
+  &:hover {
+    color: white;
+  }
 `;
 
 const Dot = styled.span`
@@ -49,12 +64,18 @@ const ToastContext = createContext(null);
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
+  const dismiss = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const toast = useCallback((msg, type = "success") => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, msg, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
+    if (type !== "error") {
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3500);
+    }
   }, []);
 
   return (
@@ -62,9 +83,24 @@ export function ToastProvider({ children }) {
       {children}
       <ToastContainer>
         {toasts.map((t) => (
-          <ToastItem key={t.id} $type={t.type}>
-            <Dot $type={t.type} />
-            {t.msg}
+          <ToastItem
+            key={t.id}
+            $type={t.type}
+            role={t.type === "error" ? "alert" : "status"}
+            aria-live={t.type === "error" ? "assertive" : "polite"}
+          >
+            <Dot $type={t.type} aria-hidden="true" />
+            <span>{t.msg}</span>
+            {t.type === "error" && (
+              <CloseBtn
+                type="button"
+                data-inline-link="true"
+                aria-label="Cerrar aviso"
+                onClick={() => dismiss(t.id)}
+              >
+                ×
+              </CloseBtn>
+            )}
           </ToastItem>
         ))}
       </ToastContainer>

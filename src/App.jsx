@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ToastProvider } from "./components/Toast";
+import { ConfirmProvider } from "./components/ConfirmDialog";
 import MainLayout from "./components/MainLayout";
 import CalculadoraExpress from "./components/CalculadoraExpress";
 import Dashboard from "./pages/Dashboard";
@@ -12,12 +13,14 @@ import Carta from "./pages/Carta";
 import Recetas from "./pages/Recetas";
 import Reportes from "./pages/Reportes";
 import AnalisisPorLugar from "./pages/AnalisisPorLugar";
+import Chacinados from "./pages/Chacinados";
 
 function App() {
   const [calcOpen, setCalcOpen] = useState(false);
 
   return (
     <ToastProvider>
+    <ConfirmProvider>
     <BrowserRouter>
       <MainLayout onOpenCalc={() => setCalcOpen(true)}>
         <Routes>
@@ -26,6 +29,7 @@ function App() {
           <Route path="/sub-recetas" element={<SubRecetas />} />
           <Route path="/recetas" element={<Recetas />} />
           <Route path="/carta" element={<Carta />} />
+          <Route path="/chacinados" element={<Chacinados />} />
           <Route path="/ferias" element={<Ferias />} />
           <Route path="/gastos" element={<Gastos />} />
           <Route path="/reportes" element={<Reportes />} />
@@ -37,6 +41,7 @@ function App() {
         onClose={() => setCalcOpen(false)}
       />
     </BrowserRouter>
+    </ConfirmProvider>
     </ToastProvider>
   );
 }

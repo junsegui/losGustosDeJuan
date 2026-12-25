@@ -1,48 +1,49 @@
 export const theme = {
   colors: {
-    // Fondos
-    background: "#FAF7F2",
+    // Fondos (blanco limpio + gris zinc ultra suave)
+    background: "#FAFAFA",
     surface: "#FFFFFF",
-    surfaceAlt: "#F2EDE4",
-    surfaceHover: "#EDE6DA",
+    surfaceAlt: "#F4F4F5",
+    surfaceHover: "#ECECEF",
 
-    // Acentos
-    primary: "#E8721C",
-    primaryHover: "#CF5E0E",
-    primaryLight: "#FDF0E8",
+    // Acento principal (naranja culinario vibrante y moderno)
+    primary: "#EA580C",
+    primaryHover: "#C2410C",
+    primaryLight: "#FFF7ED",
 
-    // Texto
-    text: "#1A1208",
-    textMuted: "#8C7B6B",
-    textLight: "#B5A899",
+    // Texto (slate oscuro, alto contraste y lectura nítida)
+    text: "#0F172A",
+    textMuted: "#52525B",
+    textLight: "#71717A",
 
     // Estados
-    success: "#2E7D32",
-    successLight: "#EDF7EE",
-    warning: "#E65100",
-    warningLight: "#FFF3E0",
-    danger: "#C62828",
-    dangerLight: "#FFEBEE",
-    info: "#1565C0",
-    infoLight: "#E3F2FD",
+    success: "#16A34A",
+    successLight: "#F0FDF4",
+    warning: "#D97706",
+    warningLight: "#FFFBEB",
+    danger: "#DC2626",
+    dangerLight: "#FEF2F2",
+    info: "#2563EB",
+    infoLight: "#EFF6FF",
 
-    // Bordes
-    border: "#E0D8CE",
-    borderStrong: "#C8BDB0",
+    // Bordes limpios
+    border: "#E4E4E7",
+    borderStrong: "#D4D4D8",
   },
   fonts: {
-    serif: '"DM Serif Display", Georgia, serif',
-    sans: '"DM Sans", system-ui, sans-serif',
+    // Mantenemos la clave "serif" por compatibilidad, usando Outfit para títulos/KPIs
+    serif: '"Outfit", system-ui, sans-serif',
+    sans: '"Work Sans", system-ui, sans-serif',
     mono: '"DM Mono", ui-monospace, monospace',
   },
   radii: {
-    sm: "6px",
-    md: "10px",
+    sm: "8px",
+    md: "12px",
     lg: "16px",
   },
   shadows: {
-    sm: "0 1px 4px rgba(26, 18, 8, 0.06)",
-    md: "0 4px 16px rgba(26, 18, 8, 0.08)",
-    lg: "0 12px 36px rgba(26, 18, 8, 0.12)",
+    sm: "0 1px 2px rgba(15, 23, 42, 0.04)",
+    md: "0 4px 14px rgba(15, 23, 42, 0.06)",
+    lg: "0 12px 32px rgba(15, 23, 42, 0.10)",
   },
 };

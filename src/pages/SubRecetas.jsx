@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import styled from "styled-components";
 import { supabase } from "../lib/supabase";
-import { formatPrecio } from "../lib/calculos";
+import { formatPrecio, costoIngrediente } from "../lib/calculos";
 import { recalcularTodo } from "../lib/recalcular";
 import ExportarExcel from "../components/ExportarExcel";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X, Tag } from "lucide-react";
 import { useToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonTable } from "../components/Skeleton";
 
 // ─── Table ────────────────────────────────────────────────────────────────────
 
@@ -101,12 +104,14 @@ const Table = styled.div`
   background: ${(p) => p.theme.colors.surface};
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.md};
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 `;
 
 const THead = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 720px;
   padding: 10px 16px;
   background: ${(p) => p.theme.colors.surfaceAlt};
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -124,6 +129,7 @@ const TH = styled.div`
 const TRow = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 720px;
   padding: 12px 16px;
   align-items: center;
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -148,18 +154,20 @@ const CellSub = styled.div`
 
 const Pill = styled.span`
   display: inline-block;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  background: ${(p) => p.theme.colors.primaryLight};
-  color: ${(p) => p.theme.colors.primary};
+  font-size: 11.5px;
+  font-weight: 500;
+  background: ${(p) => p.theme.colors.surfaceAlt};
+  color: ${(p) => p.theme.colors.textMuted};
 `;
 
 const Accent = styled.span`
+  font-family: ${(p) => p.theme.fonts.mono};
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
-  font-weight: 700;
-  color: ${(p) => p.theme.colors.primary};
+  font-weight: 600;
+  color: ${(p) => p.theme.colors.text};
 `;
 
 const ActionsCell = styled.div`
@@ -425,14 +433,20 @@ function SubRecetas() {
   const [form, setForm] = useState(FORM_VACIO);
   const [ingredientes, setIngredientes] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState(null);
   const toast = useToast();
+  const confirm = useConfirm();
 
   const fetchTodo = useCallback(async () => {
     setLoading(true);
-    const [{ data: subs }, { data: ins }] = await Promise.all([
+    setError(null);
+    const [{ data: subs, error: e1 }, { data: ins, error: e2 }] = await Promise.all([
       supabase.from("sub_recetas").select("*").order("nombre"),
       supabase.from("insumos").select("*").order("nombre"),
     ]);
+    if (e1 || e2) {
+      setError("No se pudieron cargar las sub-recetas. Revisá tu conexión o intentá de nuevo.");
+    }
     if (subs) setSubRecetas(subs);
     if (ins) setInsumos(ins);
     setLoading(false);
@@ -449,7 +463,7 @@ function SubRecetas() {
   const costoTotal = ingredientes.reduce((sum, ing) => {
     const ins = insumos.find((i) => i.id === ing.insumo_id);
     if (!ins || !ing.cantidad) return sum;
-    return sum + ins.costo_unitario * parseFloat(ing.cantidad);
+    return sum + costoIngrediente(ins.costo_unitario, ins.unidad_medida, ing.cantidad, ing.unidad);
   }, 0);
 
   const costoUnitario = form.rinde ? costoTotal / parseFloat(form.rinde) : 0;
@@ -548,9 +562,18 @@ function SubRecetas() {
     fetchTodo();
   }
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar esta sub-receta?")) return;
-    await supabase.from("sub_recetas").delete().eq("id", id);
+  async function eliminar(sr) {
+    const ok = await confirm({
+      title: "Eliminar sub-receta",
+      message: `¿Seguro que querés eliminar "${sr.nombre}"?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("sub_recetas").delete().eq("id", sr.id);
+    if (delError) {
+      toast("No se pudo eliminar la sub-receta", "error");
+      return;
+    }
     toast("Sub-receta eliminada");
     fetchTodo();
   }
@@ -580,11 +603,13 @@ function SubRecetas() {
         <Counter>{filtrados.length} sub-receta{filtrados.length !== 1 ? "s" : ""}</Counter>
       </Toolbar>
 
-      {loading && <Empty>Cargando...</Empty>}
+      {error && <ErrorBanner message={error} onRetry={fetchTodo} />}
 
-      {!loading && filtrados.length === 0 && (
+      {loading && <SkeletonTable rows={5} />}
+
+      {!loading && !error && filtrados.length === 0 && (
         <Empty>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>🍖</div>
+          <Tag size={40} style={{ opacity: 0.45, marginBottom: 10 }} aria-hidden="true" />
           <p>{subRecetas.length === 0 ? "No hay sub-recetas todavía." : "No hay resultados."}</p>
         </Empty>
       )}
@@ -612,8 +637,8 @@ function SubRecetas() {
               <CellMain>{formatPrecio(sr.costo_total)}</CellMain>
               <Accent>{formatPrecio(sr.costo_unitario)}/{sr.unidad_rinde}</Accent>
               <ActionsCell>
-                <IconBtn onClick={() => abrirEdit(sr)} title="Editar"><Pencil size={14} /></IconBtn>
-                <IconBtn $danger onClick={() => eliminar(sr.id)} title="Eliminar"><Trash2 size={14} /></IconBtn>
+                <IconBtn onClick={() => abrirEdit(sr)} aria-label={`Editar ${sr.nombre}`} title="Editar"><Pencil size={14} aria-hidden="true" /></IconBtn>
+                <IconBtn $danger onClick={() => eliminar(sr)} aria-label={`Eliminar ${sr.nombre}`} title="Eliminar"><Trash2 size={14} aria-hidden="true" /></IconBtn>
               </ActionsCell>
             </TRow>
           ))}
@@ -622,10 +647,15 @@ function SubRecetas() {
 
       {modal && (
         <Overlay onClick={() => setModal(null)}>
-          <Modal onClick={(e) => e.stopPropagation()}>
+          <Modal
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal === "add" ? "Nueva sub-receta" : "Editar sub-receta"}
+            onClick={(e) => e.stopPropagation()}
+          >
             <ModalHead>
               <ModalTitle>{modal === "add" ? "Nueva sub-receta" : "Editar sub-receta"}</ModalTitle>
-              <IconBtn onClick={() => setModal(null)}><X size={18} /></IconBtn>
+              <IconBtn onClick={() => setModal(null)} aria-label="Cerrar"><X size={18} aria-hidden="true" /></IconBtn>
             </ModalHead>
 
             <FormGrid>
@@ -713,8 +743,8 @@ function SubRecetas() {
                   value={ing.merma}
                   onChange={(e) => updateIngrediente(i, "merma", e.target.value)}
                 />
-                <RemoveBtn onClick={() => removeIngrediente(i)}>
-                  <X size={14} />
+                <RemoveBtn onClick={() => removeIngrediente(i)} aria-label="Quitar ingrediente" title="Quitar ingrediente">
+                  <X size={14} aria-hidden="true" />
                 </RemoveBtn>
               </IngRow>
             ))}

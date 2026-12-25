@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback } from "react";
 import styled from "styled-components";
 import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
-import { Plus, Pencil, Trash2, X } from "lucide-react";
+import { Plus, Pencil, Trash2, X, ShoppingCart } from "lucide-react";
 import { useToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonTable } from "../components/Skeleton";
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -180,12 +183,14 @@ const Table = styled.div`
   background: ${(p) => p.theme.colors.surface};
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.md};
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 `;
 
 const THead = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 640px;
   padding: 10px 16px;
   background: ${(p) => p.theme.colors.surfaceAlt};
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -203,6 +208,7 @@ const TH = styled.div`
 const TRow = styled.div`
   display: grid;
   grid-template-columns: ${COLS};
+  min-width: 640px;
   padding: 12px 16px;
   align-items: center;
   border-bottom: 1px solid ${(p) => p.theme.colors.border};
@@ -233,12 +239,12 @@ const CellSub = styled.div`
 
 const Pill = styled.span`
   display: inline-block;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  background: ${(p) => p.theme.colors.primaryLight};
-  color: ${(p) => p.theme.colors.primary};
+  font-size: 11.5px;
+  font-weight: 500;
+  background: ${(p) => p.theme.colors.surfaceAlt};
+  color: ${(p) => p.theme.colors.textMuted};
 `;
 
 const MontoCel = styled.div`
@@ -438,15 +444,22 @@ function Gastos() {
   const [modal, setModal] = useState(null); // null | "add" | gasto-obj
   const [form, setForm] = useState(FORM_VACIO);
   const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState(null);
   const toast = useToast();
+  const confirm = useConfirm();
 
   const fetchGastos = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    setError(null);
+    const { data, error: fetchError } = await supabase
       .from("gastos")
       .select("*")
       .order("fecha", { ascending: false });
-    if (data) setGastos(data);
+    if (fetchError) {
+      setError("No se pudieron cargar los gastos. Revisá tu conexión o intentá de nuevo.");
+    } else if (data) {
+      setGastos(data);
+    }
     setLoading(false);
   }, []);
 
@@ -524,9 +537,18 @@ function Gastos() {
     fetchGastos();
   }
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar este gasto?")) return;
-    await supabase.from("gastos").delete().eq("id", id);
+  async function eliminar(gasto) {
+    const ok = await confirm({
+      title: "Eliminar gasto",
+      message: `¿Seguro que querés eliminar "${gasto.descripcion}"?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("gastos").delete().eq("id", gasto.id);
+    if (delError) {
+      toast("No se pudo eliminar el gasto", "error");
+      return;
+    }
     toast("Gasto eliminado");
     fetchGastos();
   }
@@ -553,7 +575,7 @@ function Gastos() {
         <CategoriaCard>
           <CatTitle>Por categoría</CatTitle>
           {porCategoria.length === 0 && (
-            <div style={{ fontSize: 13, color: "var(--textMuted)" }}>Sin datos para este período.</div>
+            <div style={{ fontSize: 13, color: "#6B5B4B" }}>Sin datos para este período.</div>
           )}
           {porCategoria.map((c) => (
             <CatRow key={c.value}>
@@ -582,11 +604,13 @@ function Gastos() {
         <Counter>{filtrados.length} registro{filtrados.length !== 1 ? "s" : ""}</Counter>
       </Toolbar>
 
-      {loading && <Empty>Cargando...</Empty>}
+      {error && <ErrorBanner message={error} onRetry={fetchGastos} />}
 
-      {!loading && filtrados.length === 0 && (
+      {loading && <SkeletonTable rows={5} />}
+
+      {!loading && !error && filtrados.length === 0 && (
         <Empty>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>💸</div>
+          <ShoppingCart size={40} style={{ opacity: 0.45, marginBottom: 10 }} aria-hidden="true" />
           <p>{gastos.length === 0 ? "No hay gastos registrados." : "No hay gastos para este filtro."}</p>
         </Empty>
       )}
@@ -610,8 +634,8 @@ function Gastos() {
               <div><Pill>{g.categoria}</Pill></div>
               <MontoCel>−{formatPrecio(g.monto)}</MontoCel>
               <ActionsCell>
-                <IconBtn onClick={() => abrirEdit(g)} title="Editar"><Pencil size={14} /></IconBtn>
-                <IconBtn $danger onClick={() => eliminar(g.id)} title="Eliminar"><Trash2 size={14} /></IconBtn>
+                <IconBtn onClick={() => abrirEdit(g)} aria-label={`Editar ${g.descripcion}`} title="Editar"><Pencil size={14} aria-hidden="true" /></IconBtn>
+                <IconBtn $danger onClick={() => eliminar(g)} aria-label={`Eliminar ${g.descripcion}`} title="Eliminar"><Trash2 size={14} aria-hidden="true" /></IconBtn>
               </ActionsCell>
             </TRow>
           ))}
@@ -620,10 +644,15 @@ function Gastos() {
 
       {modal && (
         <Overlay onClick={() => setModal(null)}>
-          <Modal onClick={(e) => e.stopPropagation()}>
+          <Modal
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal === "add" ? "Registrar gasto" : "Editar gasto"}
+            onClick={(e) => e.stopPropagation()}
+          >
             <ModalHead>
               <ModalTitle>{modal === "add" ? "Registrar gasto" : "Editar gasto"}</ModalTitle>
-              <IconBtn onClick={() => setModal(null)}><X size={18} /></IconBtn>
+              <IconBtn onClick={() => setModal(null)} aria-label="Cerrar"><X size={18} aria-hidden="true" /></IconBtn>
             </ModalHead>
 
             <FormGrid>

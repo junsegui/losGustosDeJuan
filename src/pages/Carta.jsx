@@ -3,6 +3,9 @@ import styled from "styled-components";
 import { Pencil, Trash2, Plus, Search } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
 import { formatPrecio } from "../lib/calculos";
 import ExportarExcel from "../components/ExportarExcel";
 
@@ -15,9 +18,9 @@ function cmvKind(cmv) {
 }
 
 function cmvColors(cmv) {
-  if (cmv > 70) return { border: "#C62828", bg: "#FFEBEE", text: "#C62828" };
-  if (cmv > 50) return { border: "#E65100", bg: "#FFF3E0", text: "#E65100" };
-  return { border: "#2E7D32", bg: "#EDF7EE", text: "#2E7D32" };
+  if (cmv > 70) return { border: "#B33A2E", bg: "#F9EAE8", text: "#B33A2E" };
+  if (cmv > 50) return { border: "#A66314", bg: "#F9F0E2", text: "#A66314" };
+  return { border: "#2F6B46", bg: "#EAF3ED", text: "#2F6B46" };
 }
 
 // ── shared primitives ─────────────────────────────────────────────────────────
@@ -214,28 +217,33 @@ const CartaList = styled.div`
 const CartaCard = styled.div`
   background: ${(p) => p.theme.colors.surface};
   border: 1px solid ${(p) => p.theme.colors.border};
-  border-left: 4px solid ${(p) => p.$borderColor || p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.md};
   box-shadow: ${(p) => p.theme.shadows.sm};
   overflow: hidden;
+  transition: box-shadow 0.15s, border-color 0.15s;
+
+  &:hover {
+    box-shadow: ${(p) => p.theme.shadows.md};
+    border-color: ${(p) => p.theme.colors.borderStrong};
+  }
 `;
 
 const CartaCardTop = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 14px 18px 12px;
+  padding: 18px 20px 14px;
 `;
 
 const CartaNombre = styled.div`
   font-family: ${(p) => p.theme.fonts.serif};
-  font-size: 18px;
+  font-size: 20px;
   color: ${(p) => p.theme.colors.text};
   line-height: 1.2;
 `;
 
 const CartaSub = styled.div`
-  font-size: 12px;
+  font-size: 12.5px;
   color: ${(p) => p.theme.colors.textMuted};
   margin-top: 3px;
 `;
@@ -243,9 +251,9 @@ const CartaSub = styled.div`
 const CartaStats = styled.div`
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 0;
+  gap: 8px;
   background: ${(p) => p.theme.colors.surfaceAlt};
-  border-top: 1px solid ${(p) => p.theme.colors.border};
+  padding: 12px 20px;
 
   @media (max-width: 640px) {
     grid-template-columns: repeat(3, 1fr);
@@ -253,9 +261,7 @@ const CartaStats = styled.div`
 `;
 
 const StatCell = styled.div`
-  padding: 10px 14px;
-  border-right: 1px solid ${(p) => p.theme.colors.border};
-  &:last-child { border-right: none; }
+  padding: 2px 0;
 `;
 
 const StatLbl = styled.div`
@@ -300,7 +306,7 @@ const Backdrop = styled.div`
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
-  z-index: 300;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -405,7 +411,7 @@ function CartaModal({ item, recetas, onClose, onSaved }) {
   const precio = parseFloat(form.precio_venta) || 0;
   const cmv = precio > 0 ? (costo / precio) * 100 : 0;
   const ctm = 100 - cmv;
-  const sugerido = costo > 0 && form.markup > 0
+  const sugerido = costo > 0 && form.markup > 0 && form.markup < 100
     ? costo / (1 - form.markup / 100)
     : 0;
   const colors = cmvColors(cmv);
@@ -433,13 +439,18 @@ function CartaModal({ item, recetas, onClose, onSaved }) {
 
   return (
     <Backdrop onClick={onClose}>
-      <ModalBox onClick={(e) => e.stopPropagation()}>
+      <ModalBox
+        role="dialog"
+        aria-modal="true"
+        aria-label={item ? "Editar producto" : "Agregar a la carta"}
+        onClick={(e) => e.stopPropagation()}
+      >
         <ModalHead>
           <div>
             <ModalTitle>{item ? "Editar producto" : "Agregar a la carta"}</ModalTitle>
             <ModalSub>Mirá el CMV en vivo mientras ajustás el precio</ModalSub>
           </div>
-          <IconBtn onClick={onClose} style={{ border: "none", background: "none" }}>✕</IconBtn>
+          <IconBtn onClick={onClose} aria-label="Cerrar" style={{ border: "none", background: "none" }}>✕</IconBtn>
         </ModalHead>
 
         <ModalBody>
@@ -491,6 +502,7 @@ function CartaModal({ item, recetas, onClose, onSaved }) {
                   Sugerido:{" "}
                   <LinkBtn
                     type="button"
+                    data-inline-link="true"
                     onClick={() => setForm({ ...form, precio_venta: Math.round(sugerido) })}
                   >
                     {formatPrecio(sugerido)}
@@ -537,18 +549,24 @@ function CartaModal({ item, recetas, onClose, onSaved }) {
 
 function Carta() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [carta, setCarta] = useState([]);
   const [recetas, setRecetas] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(null); // null | "add" | item
 
   const fetchTodo = useCallback(async () => {
     setLoading(true);
-    const [{ data: cartaData }, { data: recetasData }] = await Promise.all([
+    setError(null);
+    const [{ data: cartaData, error: e1 }, { data: recetasData, error: e2 }] = await Promise.all([
       supabase.from("carta").select("*, recetas(*)").eq("activo", true).order("created_at", { ascending: false }),
       supabase.from("recetas").select("*").order("nombre"),
     ]);
+    if (e1 || e2) {
+      setError("No se pudo cargar la carta. Revisá tu conexión o intentá de nuevo.");
+    }
     setCarta(cartaData || []);
     setRecetas(recetasData || []);
     setLoading(false);
@@ -556,9 +574,18 @@ function Carta() {
 
   useEffect(() => { fetchTodo(); }, [fetchTodo]);
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar de la carta?")) return;
-    await supabase.from("carta").delete().eq("id", id);
+  async function eliminar(item) {
+    const ok = await confirm({
+      title: "Eliminar de la carta",
+      message: `¿Seguro que querés eliminar "${item.nombre_comercial}" de la carta?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("carta").delete().eq("id", item.id);
+    if (delError) {
+      toast("No se pudo eliminar el producto", "error");
+      return;
+    }
     toast("Producto eliminado");
     fetchTodo();
   }
@@ -590,15 +617,17 @@ function Carta() {
           />
         </SearchWrap>
         <Legend>
-          <span><LegendDot $color="#2E7D32" />CMV &lt; 50%</span>
-          <span><LegendDot $color="#E65100" />50–70%</span>
-          <span><LegendDot $color="#C62828" />&gt; 70%</span>
+          <span><LegendDot $color="#2F6B46" />CMV &lt; 50%</span>
+          <span><LegendDot $color="#A66314" />50–70%</span>
+          <span><LegendDot $color="#B33A2E" />&gt; 70%</span>
         </Legend>
       </Toolbar>
 
-      {loading && <EmptyWrap>Cargando…</EmptyWrap>}
+      {error && <ErrorBanner message={error} onRetry={fetchTodo} />}
 
-      {!loading && filtered.length === 0 && (
+      {loading && <SkeletonCards count={3} />}
+
+      {!loading && !error && filtered.length === 0 && (
         <EmptyWrap>
           {search ? `Sin resultados para "${search}"` : "Todavía no hay productos en la carta."}
         </EmptyWrap>
@@ -625,8 +654,8 @@ function Carta() {
                   <CmvPill $bg={bg} $color={text}>
                     CMV {cmv.toFixed(1)}%
                   </CmvPill>
-                  <IconBtn onClick={() => setModal(c)}><Pencil /></IconBtn>
-                  <IconBtn $danger onClick={() => eliminar(c.id)}><Trash2 /></IconBtn>
+                  <IconBtn onClick={() => setModal(c)} aria-label={`Editar ${c.nombre_comercial}`} title="Editar"><Pencil aria-hidden="true" /></IconBtn>
+                  <IconBtn $danger onClick={() => eliminar(c)} aria-label={`Eliminar ${c.nombre_comercial}`} title="Eliminar"><Trash2 aria-hidden="true" /></IconBtn>
                 </div>
               </CartaCardTop>
 
@@ -637,11 +666,11 @@ function Carta() {
                 </StatCell>
                 <StatCell>
                   <StatLbl>Precio venta</StatLbl>
-                  <StatVal $color="#CF5E0E">{formatPrecio(c.precio_venta)}</StatVal>
+                  <StatVal>{formatPrecio(c.precio_venta)}</StatVal>
                 </StatCell>
                 <StatCell>
                   <StatLbl>Ganancia</StatLbl>
-                  <StatVal $color="#2E7D32">{formatPrecio(ganancia)}</StatVal>
+                  <StatVal $color="#2F6B46">{formatPrecio(ganancia)}</StatVal>
                 </StatCell>
                 <StatCell>
                   <StatLbl>CMV</StatLbl>
@@ -649,7 +678,7 @@ function Carta() {
                 </StatCell>
                 <StatCell>
                   <StatLbl>CTM</StatLbl>
-                  <StatVal $color={ctm > 50 ? "#2E7D32" : undefined}>{ctm.toFixed(1)}%</StatVal>
+                  <StatVal $color={ctm > 50 ? "#2F6B46" : undefined}>{ctm.toFixed(1)}%</StatVal>
                 </StatCell>
               </CartaStats>
             </CartaCard>

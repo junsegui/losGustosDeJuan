@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import styled from "styled-components";
+import { Search, Package, Tag, Sandwich, DollarSign } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
 import { useNavigate } from "react-router-dom";
@@ -16,7 +17,7 @@ const SearchInput = styled.input`
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.sm};
   color: ${(p) => p.theme.colors.text};
-  font-family: "DM Sans", sans-serif;
+  font-family: ${(p) => p.theme.fonts.sans};
   font-size: 14px;
   padding: 8px 14px 8px 36px;
   outline: none;
@@ -38,8 +39,13 @@ const SearchIcon = styled.div`
   top: 50%;
   transform: translateY(-50%);
   color: ${(p) => p.theme.colors.textMuted};
-  font-size: 16px;
+  display: flex;
   pointer-events: none;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
 `;
 
 const Results = styled.div`
@@ -66,12 +72,20 @@ const ResultSection = styled.div`
 `;
 
 const SectionTitle = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   font-weight: 600;
   color: ${(p) => p.theme.colors.textMuted};
   text-transform: uppercase;
   letter-spacing: 0.8px;
   padding: 8px 16px 4px;
+
+  svg {
+    width: 13px;
+    height: 13px;
+  }
 `;
 
 const ResultItem = styled.div`
@@ -113,7 +127,7 @@ const EmptyState = styled.div`
   font-size: 13px;
 `;
 
-function BusquedaGlobal() {
+function BusquedaGlobal({ autoFocus = false, onSelect } = {}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState({
     insumos: [],
@@ -123,7 +137,19 @@ function BusquedaGlobal() {
   });
   const [mostrar, setMostrar] = useState(false);
   const containerRef = useRef(null);
+  const inputRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    function onKey(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -132,7 +158,11 @@ function BusquedaGlobal() {
       return;
     }
 
-    buscar(query);
+    const timer = setTimeout(() => {
+      buscar(query);
+    }, 250);
+
+    return () => clearTimeout(timer);
   }, [query]);
 
   useEffect(() => {
@@ -188,6 +218,7 @@ function BusquedaGlobal() {
     navigate(rutas[tipo]);
     setQuery("");
     setMostrar(false);
+    onSelect?.();
   }
 
   const hayResultados =
@@ -198,9 +229,14 @@ function BusquedaGlobal() {
 
   return (
     <SearchContainer ref={containerRef}>
-      <SearchIcon>🔍</SearchIcon>
+      <SearchIcon>
+        <Search aria-hidden="true" />
+      </SearchIcon>
       <SearchInput
+        ref={inputRef}
+        autoFocus={autoFocus}
         placeholder="Buscar en todo..."
+        aria-label="Buscar en todo"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => query.trim().length >= 2 && setMostrar(true)}
@@ -214,7 +250,7 @@ function BusquedaGlobal() {
 
           {results.insumos.length > 0 && (
             <ResultSection>
-              <SectionTitle>🛒 Insumos</SectionTitle>
+              <SectionTitle><Package aria-hidden="true" /> Insumos</SectionTitle>
               {results.insumos.map((i) => (
                 <ResultItem key={i.id} onClick={() => irA("insumo")}>
                   <div>
@@ -231,7 +267,7 @@ function BusquedaGlobal() {
 
           {results.subRecetas.length > 0 && (
             <ResultSection>
-              <SectionTitle>🍖 Sub-recetas</SectionTitle>
+              <SectionTitle><Tag aria-hidden="true" /> Sub-recetas</SectionTitle>
               {results.subRecetas.map((sr) => (
                 <ResultItem key={sr.id} onClick={() => irA("subReceta")}>
                   <div>
@@ -250,7 +286,7 @@ function BusquedaGlobal() {
 
           {results.recetas.length > 0 && (
             <ResultSection>
-              <SectionTitle>🥖 Recetas</SectionTitle>
+              <SectionTitle><Sandwich aria-hidden="true" /> Recetas</SectionTitle>
               {results.recetas.map((r) => (
                 <ResultItem key={r.id} onClick={() => irA("receta")}>
                   <div>
@@ -267,7 +303,7 @@ function BusquedaGlobal() {
 
           {results.carta.length > 0 && (
             <ResultSection>
-              <SectionTitle>📋 Carta</SectionTitle>
+              <SectionTitle><DollarSign aria-hidden="true" /> Carta</SectionTitle>
               {results.carta.map((c) => (
                 <ResultItem key={c.id} onClick={() => irA("carta")}>
                   <div>

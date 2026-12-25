@@ -7,6 +7,7 @@ const AppShell = styled.div`
   display: grid;
   grid-template-columns: 240px 1fr;
   min-height: 100vh;
+  min-height: 100dvh;
 
   @media (max-width: 900px) {
     grid-template-columns: 1fr;

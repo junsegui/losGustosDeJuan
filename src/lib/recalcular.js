@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { costoIngrediente } from "./calculos";
 
 export async function recalcularTodo() {
   // 1. Recalcular todas las sub-recetas
@@ -9,14 +10,21 @@ export async function recalcularTodo() {
         cantidad,
         unidad,
         insumo_id,
-        insumos(costo_unitario)
+        insumos(costo_unitario, unidad_medida)
       )
     `);
 
   for (const sr of subRecetas || []) {
     const costoTotal = (sr.ingredientes_sub_receta || []).reduce((sum, ing) => {
-      const costoUnitario = ing.insumos?.costo_unitario || 0;
-      return sum + costoUnitario * ing.cantidad;
+      return (
+        sum +
+        costoIngrediente(
+          ing.insumos?.costo_unitario,
+          ing.insumos?.unidad_medida,
+          ing.cantidad,
+          ing.unidad,
+        )
+      );
     }, 0);
 
     const costoUnitario = sr.rinde > 0 ? costoTotal / sr.rinde : 0;
@@ -39,17 +47,33 @@ export async function recalcularTodo() {
         unidad,
         insumo_id,
         sub_receta_id,
-        insumos(costo_unitario),
-        sub_recetas(costo_unitario)
+        insumos(costo_unitario, unidad_medida),
+        sub_recetas(costo_unitario, unidad_rinde)
       )
     `);
 
   for (const r of recetas || []) {
     const costoTotal = (r.ingredientes_receta || []).reduce((sum, ing) => {
       if (ing.insumo_id) {
-        return sum + (ing.insumos?.costo_unitario || 0) * ing.cantidad;
+        return (
+          sum +
+          costoIngrediente(
+            ing.insumos?.costo_unitario,
+            ing.insumos?.unidad_medida,
+            ing.cantidad,
+            ing.unidad,
+          )
+        );
       } else if (ing.sub_receta_id) {
-        return sum + (ing.sub_recetas?.costo_unitario || 0) * ing.cantidad;
+        return (
+          sum +
+          costoIngrediente(
+            ing.sub_recetas?.costo_unitario,
+            ing.sub_recetas?.unidad_rinde,
+            ing.cantidad,
+            ing.unidad,
+          )
+        );
       }
       return sum;
     }, 0);

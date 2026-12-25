@@ -41,3 +41,31 @@ export function formatPrecio(numero) {
     minimumFractionDigits: 2,
   }).format(numero || 0);
 }
+
+// Convierte una cantidad entre unidades compatibles (kg<->gr, l<->ml)
+export function convertirCantidad(cantidad, unidadOrigen, unidadDestino) {
+  const cant = parseFloat(cantidad) || 0;
+  if (!unidadOrigen || !unidadDestino) return cant;
+  const o = String(unidadOrigen).toLowerCase().trim();
+  const d = String(unidadDestino).toLowerCase().trim();
+  if (o === d) return cant;
+
+  const esGramos = (u) => u === "gr" || u === "g";
+  const esKilos = (u) => u === "kg";
+  const esMl = (u) => u === "ml";
+  const esLitros = (u) => u === "l";
+
+  if (esKilos(o) && esGramos(d)) return cant * 1000;
+  if (esGramos(o) && esKilos(d)) return cant / 1000;
+  if (esLitros(o) && esMl(d)) return cant * 1000;
+  if (esMl(o) && esLitros(d)) return cant / 1000;
+
+  return cant;
+}
+
+// Calcula el costo de un ingrediente convirtiendo la unidad si hace falta
+export function costoIngrediente(costoUnitario, unidadBase, cantidad, unidadUsada) {
+  const cu = parseFloat(costoUnitario) || 0;
+  const cantEnUnidadBase = convertirCantidad(cantidad, unidadUsada, unidadBase);
+  return cu * cantEnUnidadBase;
+}

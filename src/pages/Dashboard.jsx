@@ -8,9 +8,12 @@ import {
   ShoppingCart,
   AlertTriangle,
   Plus,
+  Scale,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -400,6 +403,7 @@ function Dashboard() {
   const [ferias, setFerias] = useState([]);
   const [gastos, setGastos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     fetchTodo();
@@ -407,10 +411,11 @@ function Dashboard() {
 
   async function fetchTodo() {
     setLoading(true);
+    setError(null);
     const [
-      { data: cartaData },
-      { data: feriasData },
-      { data: gastosData },
+      { data: cartaData, error: e1 },
+      { data: feriasData, error: e2 },
+      { data: gastosData, error: e3 },
     ] = await Promise.all([
       supabase
         .from("carta")
@@ -420,6 +425,9 @@ function Dashboard() {
       supabase.from("gastos").select("*").order("fecha", { ascending: false }),
     ]);
 
+    if (e1 || e2 || e3) {
+      setError("No se pudieron cargar los datos del resumen. Revisá tu conexión o probá de nuevo.");
+    }
     setCarta(cartaData || []);
     setFerias(feriasData || []);
     setGastos(gastosData || []);
@@ -437,6 +445,19 @@ function Dashboard() {
   const upcoming = ferias
     .filter((f) => f.fecha >= todayKey)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+  const eventosConFinanzas = ferias.filter(
+    (f) => (f.ingresos_dia || 0) > 0 || (f.gastos_dia || 0) > 0,
+  );
+  const totalIngresosEventos = eventosConFinanzas.reduce(
+    (a, f) => a + (f.ingresos_dia || 0),
+    0,
+  );
+  const totalGastosEventos = eventosConFinanzas.reduce(
+    (a, f) => a + (f.gastos_dia || 0),
+    0,
+  );
+  const gananciaEventos = totalIngresosEventos - totalGastosEventos;
 
   const currentMonth = todayKey.slice(0, 7);
   const gastosDelMes = gastos.filter((g) => g.fecha?.startsWith(currentMonth));
@@ -484,7 +505,17 @@ function Dashboard() {
   }
 
   if (loading) {
-    return <EmptyWrap>Cargando resumen…</EmptyWrap>;
+    return (
+      <div>
+        <PageHeader>
+          <div>
+            <PageTitle>Hola, Juan</PageTitle>
+            <PageSub>Cargando el resumen del negocio…</PageSub>
+          </div>
+        </PageHeader>
+        <SkeletonCards count={4} />
+      </div>
+    );
   }
 
   const dateLabel = today.toLocaleDateString("es-AR", {
@@ -498,18 +529,23 @@ function Dashboard() {
       {/* Header */}
       <PageHeader>
         <div>
-          <PageTitle>Hola, Juan 👋</PageTitle>
+          <PageTitle>Hola, Juan</PageTitle>
           <PageSub>Un resumen rápido del negocio — {dateLabel}</PageSub>
         </div>
-        <HeaderActions>
+        <HeaderActions style={{ flexWrap: "wrap" }}>
+          <Btn onClick={() => navigate("/chacinados")}>
+            <Scale aria-hidden="true" /> Chacinados
+          </Btn>
           <Btn onClick={() => navigate("/gastos")}>
-            <Plus /> Nuevo gasto
+            <Plus aria-hidden="true" /> Nuevo gasto
           </Btn>
           <Btn $accent onClick={() => navigate("/ferias")}>
-            <Calendar /> Nuevo evento
+            <Calendar aria-hidden="true" /> Nuevo evento
           </Btn>
         </HeaderActions>
       </PageHeader>
+
+      {error && <ErrorBanner message={error} onRetry={fetchTodo} />}
 
       {/* Alerta CMV */}
       {margenBajos.length > 0 && (
@@ -525,15 +561,33 @@ function Dashboard() {
 
       {/* KPIs */}
       <KpiGrid>
-        <KpiCard $prominent>
-          <KpiLabel><DollarSign /> Productos en carta</KpiLabel>
-          <KpiValue $prominent>{carta.length}</KpiValue>
-          {margenBajos.length > 0 ? (
-            <KpiDelta $kind="down">{margenBajos.length} con margen bajo</KpiDelta>
-          ) : (
-            <KpiDelta>todos en orden</KpiDelta>
-          )}
-        </KpiCard>
+        {eventosConFinanzas.length > 0 ? (
+          <KpiCard $prominent>
+            <KpiLabel><DollarSign aria-hidden="true" /> Ganancia eventos</KpiLabel>
+            <KpiValue
+              $prominent={gananciaEventos >= 0}
+              style={{
+                fontSize: 22,
+                color: gananciaEventos < 0 ? "#C62828" : undefined,
+              }}
+            >
+              {formatPrecio(gananciaEventos)}
+            </KpiValue>
+            <KpiDelta $kind={gananciaEventos >= 0 ? "up" : "down"}>
+              {eventosConFinanzas.length} evento{eventosConFinanzas.length !== 1 ? "s" : ""} con resultado
+            </KpiDelta>
+          </KpiCard>
+        ) : (
+          <KpiCard $prominent>
+            <KpiLabel><DollarSign aria-hidden="true" /> Productos en carta</KpiLabel>
+            <KpiValue $prominent>{carta.length}</KpiValue>
+            {margenBajos.length > 0 ? (
+              <KpiDelta $kind="down">{margenBajos.length} con margen bajo</KpiDelta>
+            ) : (
+              <KpiDelta>todos en orden</KpiDelta>
+            )}
+          </KpiCard>
+        )}
 
         <KpiCard>
           <KpiLabel><TrendingUp /> Margen promedio</KpiLabel>

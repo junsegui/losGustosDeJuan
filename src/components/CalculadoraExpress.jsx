@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import styled from "styled-components";
+import { Calculator } from "lucide-react";
 import { formatPrecio } from "../lib/calculos";
 
 const FloatingButton = styled.button`
@@ -16,7 +17,7 @@ const FloatingButton = styled.button`
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(232, 114, 28, 0.4);
   transition: all 0.2s;
-  z-index: 999;
+  z-index: 250;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -78,7 +79,8 @@ const Modal = styled.div`
 `;
 
 const ModalTitle = styled.h3`
-  font-family: "DM Serif Display", serif;
+  font-family: ${(p) => p.theme.fonts.serif};
+  font-weight: 600;
   font-size: 22px;
   margin-bottom: 6px;
   color: ${(p) => p.theme.colors.text};
@@ -120,7 +122,7 @@ const Input = styled.input`
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.sm};
   color: ${(p) => p.theme.colors.text};
-  font-family: "DM Sans", sans-serif;
+  font-family: ${(p) => p.theme.fonts.sans};
   font-size: 14px;
   padding: 10px 14px;
   outline: none;
@@ -140,7 +142,7 @@ const Select = styled.select`
   border: 1px solid ${(p) => p.theme.colors.border};
   border-radius: ${(p) => p.theme.radii.sm};
   color: ${(p) => p.theme.colors.text};
-  font-family: "DM Sans", sans-serif;
+  font-family: ${(p) => p.theme.fonts.sans};
   font-size: 14px;
   padding: 10px 14px;
   outline: none;
@@ -194,7 +196,7 @@ const ResultValue = styled.span`
 const Button = styled.button`
   padding: 10px 20px;
   border-radius: ${(p) => p.theme.radii.sm};
-  font-family: "DM Sans", sans-serif;
+  font-family: ${(p) => p.theme.fonts.sans};
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -234,6 +236,15 @@ function CalculadoraExpress({ isOpen: externalOpen, onClose: externalClose }) {
     setInternalOpen(false);
     externalClose?.();
   }
+
+  useEffect(() => {
+    if (!mostrar) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") cerrar();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mostrar]);
   const [form, setForm] = useState({
     kgComprados: "",
     precioKg: "",
@@ -251,7 +262,8 @@ function CalculadoraExpress({ isOpen: externalOpen, onClose: externalClose }) {
   const kgFinales = kgComprados * (1 - mermaPorcentaje / 100);
   const costoTotal = kgComprados * precioKg + insumosExtra;
   const costoPorKg = kgFinales > 0 ? costoTotal / kgFinales : 0;
-  const precioSugerido = costoPorKg / (1 - margenDeseado / 100);
+  const margenValido = margenDeseado >= 0 && margenDeseado < 100;
+  const precioSugerido = margenValido ? costoPorKg / (1 - margenDeseado / 100) : 0;
 
   const hayCalculo = kgComprados > 0 && precioKg > 0;
 
@@ -267,11 +279,23 @@ function CalculadoraExpress({ isOpen: externalOpen, onClose: externalClose }) {
 
   return (
     <>
-      <FloatingButton onClick={() => setInternalOpen(true)}>🧮</FloatingButton>
+      <FloatingButton
+        type="button"
+        onClick={() => setInternalOpen(true)}
+        aria-label="Abrir calculadora express"
+        title="Calculadora express"
+      >
+        <Calculator size={24} aria-hidden="true" />
+      </FloatingButton>
 
       {mostrar && (
         <Overlay onClick={cerrar}>
-          <Modal onClick={(e) => e.stopPropagation()}>
+          <Modal
+            role="dialog"
+            aria-modal="true"
+            aria-label="Calculadora Express"
+            onClick={(e) => e.stopPropagation()}
+          >
             <ModalTitle>Calculadora Express</ModalTitle>
             <ModalSubtitle>
               Calculá el costo real por kg con merma al instante
@@ -362,11 +386,17 @@ function CalculadoraExpress({ isOpen: externalOpen, onClose: externalClose }) {
                 >
                   <ResultItem>
                     <ResultLabel>
-                      💰 Precio sugerido de venta (con {margenDeseado}% margen)
+                      Precio sugerido de venta (con {margenDeseado}% margen)
                     </ResultLabel>
-                    <ResultValue large highlight>
-                      {formatPrecio(precioSugerido)}/kg
-                    </ResultValue>
+                    {margenValido ? (
+                      <ResultValue large highlight>
+                        {formatPrecio(precioSugerido)}/kg
+                      </ResultValue>
+                    ) : (
+                      <ResultValue style={{ color: "#C62828", fontSize: 15 }}>
+                        Ingresá un margen menor a 100%
+                      </ResultValue>
+                    )}
                   </ResultItem>
                 </div>
               </ResultBox>

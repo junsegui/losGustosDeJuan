@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import styled from "styled-components";
 import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
@@ -335,20 +337,25 @@ function Reportes() {
   const [insumos, setInsumos] = useState([]);
   const [ferias, setFerias] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const fetchDatos = useCallback(async () => {
     setLoading(true);
+    setError(null);
     const [
-      { data: gData },
-      { data: cData },
-      { data: iData },
-      { data: fData },
+      { data: gData, error: e1 },
+      { data: cData, error: e2 },
+      { data: iData, error: e3 },
+      { data: fData, error: e4 },
     ] = await Promise.all([
       supabase.from("gastos").select("*").order("fecha"),
       supabase.from("carta").select("*, recetas(costo_por_porcion)").eq("activo", true),
       supabase.from("insumos").select("*"),
-      supabase.from("ferias").select("id, tipo"),
+      supabase.from("ferias").select("id, tipo, fecha, ingresos_dia, gastos_dia"),
     ]);
+    if (e1 || e2 || e3 || e4) {
+      setError("No se pudieron cargar los reportes. Revisá tu conexión o intentá de nuevo.");
+    }
     if (gData) setGastos(gData);
     if (cData) setCarta(cData);
     if (iData) setInsumos(iData);
@@ -366,6 +373,14 @@ function Reportes() {
   const cmvCriticos = carta.filter((c) => (c.cmv || 0) > 70).length;
   const feriaCount = ferias.filter((f) => f.tipo !== "puesto_ruta").length;
   const puestoCount = ferias.filter((f) => f.tipo === "puesto_ruta").length;
+  const feriasPeriodo = ferias.filter((f) => !corte || !f.fecha || f.fecha >= corte);
+  const feriasConResultado = feriasPeriodo.filter(
+    (f) => (f.ingresos_dia || 0) > 0 || (f.gastos_dia || 0) > 0,
+  );
+  const gananciaEventosPeriodo = feriasConResultado.reduce(
+    (s, f) => s + (f.ingresos_dia || 0) - (f.gastos_dia || 0),
+    0,
+  );
 
   // Chart
   const gastosPorDia = {};
@@ -411,11 +426,22 @@ function Reportes() {
     .slice(0, 6);
 
   if (loading) {
-    return <Empty style={{ padding: 80 }}>Cargando...</Empty>;
+    return (
+      <div>
+        <PageHead>
+          <div>
+            <PageTitle>Reportes</PageTitle>
+            <PageSub>Cargando indicadores…</PageSub>
+          </div>
+        </PageHead>
+        <SkeletonCards count={4} />
+      </div>
+    );
   }
 
   return (
     <div>
+      {error && <ErrorBanner message={error} onRetry={fetchDatos} />}
       <PageHead>
         <div>
           <PageTitle>Reportes</PageTitle>
@@ -463,7 +489,9 @@ function Reportes() {
           <KpiLabel>Eventos agendados</KpiLabel>
           <KpiValue>{ferias.length}</KpiValue>
           <KpiSub>
-            {feriaCount} feria{feriaCount !== 1 ? "s" : ""} · {puestoCount} puesto{puestoCount !== 1 ? "s" : ""}
+            {feriasConResultado.length > 0
+              ? `Ganancia período: ${formatPrecio(gananciaEventosPeriodo)}`
+              : `${feriaCount} feria${feriaCount !== 1 ? "s" : ""} · ${puestoCount} puesto${puestoCount !== 1 ? "s" : ""}`}
           </KpiSub>
         </KpiCard>
       </KpiGrid>

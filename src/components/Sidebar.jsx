@@ -11,6 +11,7 @@ import {
   BarChart3,
   MapPin,
   Sparkles,
+  Scale,
 } from "lucide-react";
 
 const NAV_OPERACION = [
@@ -19,6 +20,7 @@ const NAV_OPERACION = [
   { to: "/sub-recetas", label: "Sub-recetas", icon: Tag },
   { to: "/recetas", label: "Recetas", icon: Sandwich },
   { to: "/carta", label: "Carta", icon: DollarSign },
+  { to: "/chacinados", label: "Chacinados", icon: Scale },
   { to: "/ferias", label: "Eventos", icon: Calendar },
   { to: "/gastos", label: "Gastos", icon: ShoppingCart },
 ];
@@ -39,6 +41,7 @@ const SidebarWrap = styled.aside`
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   flex-shrink: 0;
 
@@ -210,7 +213,7 @@ function Sidebar({ open, onClose, onOpenCalc }) {
               end={item.exact}
               onClick={onClose}
             >
-              <Icon />
+              <Icon aria-hidden="true" />
               {item.label}
             </NavItem>
           );
@@ -221,7 +224,7 @@ function Sidebar({ open, onClose, onOpenCalc }) {
           const Icon = item.icon;
           return (
             <NavItem key={item.to} to={item.to} onClick={onClose}>
-              <Icon />
+              <Icon aria-hidden="true" />
               {item.label}
             </NavItem>
           );
@@ -231,7 +234,7 @@ function Sidebar({ open, onClose, onOpenCalc }) {
 
         <SidebarFooter>
           <CalcBtn onClick={onOpenCalc}>
-            <Sparkles />
+            <Sparkles aria-hidden="true" />
             Calculadora rápida
           </CalcBtn>
         </SidebarFooter>

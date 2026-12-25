@@ -3,7 +3,10 @@ import styled from "styled-components";
 import { supabase } from "../lib/supabase";
 import { formatPrecio } from "../lib/calculos";
 import { useToast } from "../components/Toast";
-import { Plus, Pencil, Trash2, MapPin, X } from "lucide-react";
+import { useConfirm } from "../components/ConfirmDialog";
+import ErrorBanner from "../components/ErrorBanner";
+import { SkeletonCards } from "../components/Skeleton";
+import { Plus, Pencil, Trash2, MapPin, X, Calendar, FileText } from "lucide-react";
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -494,7 +497,12 @@ function EventoCard({ ev, hoy, onEdit, onDelete }) {
         </EventMeta>
       </EventBody>
 
-      {ev.notas && <NotasBlock>📝 {ev.notas}</NotasBlock>}
+      {ev.notas && (
+        <NotasBlock style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+          <FileText size={13} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <span>{ev.notas}</span>
+        </NotasBlock>
+      )}
 
       {tieneFinanzas && (
         <StatsFooter>
@@ -516,8 +524,8 @@ function EventoCard({ ev, hoy, onEdit, onDelete }) {
       )}
 
       <ActionsRow>
-        <IconBtn onClick={() => onEdit(ev)} title="Editar"><Pencil size={14} /></IconBtn>
-        <IconBtn $danger onClick={() => onDelete(ev.id)} title="Eliminar"><Trash2 size={14} /></IconBtn>
+        <IconBtn onClick={() => onEdit(ev)} aria-label={`Editar ${ev.nombre}`} title="Editar"><Pencil size={14} aria-hidden="true" /></IconBtn>
+        <IconBtn $danger onClick={() => onDelete(ev)} aria-label={`Eliminar ${ev.nombre}`} title="Eliminar"><Trash2 size={14} aria-hidden="true" /></IconBtn>
       </ActionsRow>
     </EventCard>
   );
@@ -527,8 +535,10 @@ function EventoCard({ ev, hoy, onEdit, onDelete }) {
 
 function Ferias() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [eventos, setEventos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filtroTipo, setFiltroTipo] = useState("todos");
   const [filtroLugar, setFiltroLugar] = useState("todos");
   const [modal, setModal] = useState(null); // null | "add" | evento-obj
@@ -537,11 +547,16 @@ function Ferias() {
 
   const fetchTodo = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    setError(null);
+    const { data, error: fetchError } = await supabase
       .from("ferias")
       .select("*")
       .order("fecha", { ascending: true });
-    if (data) setEventos(data);
+    if (fetchError) {
+      setError("No se pudieron cargar los eventos. Revisá tu conexión o intentá de nuevo.");
+    } else if (data) {
+      setEventos(data);
+    }
     setLoading(false);
   }, []);
 
@@ -617,9 +632,18 @@ function Ferias() {
     fetchTodo();
   }
 
-  async function eliminar(id) {
-    if (!confirm("¿Eliminar este evento?")) return;
-    await supabase.from("ferias").delete().eq("id", id);
+  async function eliminar(ev) {
+    const ok = await confirm({
+      title: "Eliminar evento",
+      message: `¿Seguro que querés eliminar "${ev.nombre}"?`,
+      confirmLabel: "Sí, eliminar",
+    });
+    if (!ok) return;
+    const { error: delError } = await supabase.from("ferias").delete().eq("id", ev.id);
+    if (delError) {
+      toast("No se pudo eliminar el evento", "error");
+      return;
+    }
     toast("Evento eliminado");
     fetchTodo();
   }
@@ -650,11 +674,13 @@ function Ferias() {
         <Counter>{filtrados.length} evento{filtrados.length !== 1 ? "s" : ""}</Counter>
       </Toolbar>
 
-      {loading && <Empty>Cargando...</Empty>}
+      {error && <ErrorBanner message={error} onRetry={fetchTodo} />}
 
-      {!loading && filtrados.length === 0 && (
+      {loading && <SkeletonCards count={4} />}
+
+      {!loading && !error && filtrados.length === 0 && (
         <Empty>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>📅</div>
+          <Calendar size={40} style={{ opacity: 0.45, marginBottom: 10 }} aria-hidden="true" />
           <p>No hay eventos registrados todavía.</p>
           <p style={{ marginTop: 6, fontSize: 13 }}>Creá uno con el botón "Nuevo evento".</p>
         </Empty>
@@ -684,10 +710,15 @@ function Ferias() {
 
       {modal && (
         <Overlay onClick={() => setModal(null)}>
-          <Modal onClick={(e) => e.stopPropagation()}>
+          <Modal
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal === "add" ? "Nuevo evento" : "Editar evento"}
+            onClick={(e) => e.stopPropagation()}
+          >
             <ModalHead>
               <ModalTitle>{modal === "add" ? "Nuevo evento" : "Editar evento"}</ModalTitle>
-              <IconBtn onClick={() => setModal(null)}><X size={18} /></IconBtn>
+              <IconBtn onClick={() => setModal(null)} aria-label="Cerrar"><X size={18} aria-hidden="true" /></IconBtn>
             </ModalHead>
 
             <FormGrid>
